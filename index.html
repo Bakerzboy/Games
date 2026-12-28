@@ -62,6 +62,13 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-appearance:none;appeara
 #mbox{background:#fff;border-radius:16px;padding:24px;width:min(86vw,320px);text-align:center}
 #mbox h2{margin:0 0 8px;font-weight:600}#mbox p{margin:0 0 18px;color:#555;line-height:1.5}
 #mbox .btn{width:100%;margin-top:8px}
+
+#leaderboard{overflow-y:auto;align-items:stretch}#leaderboard .top{margin:0 auto}
+.lbwrap{width:100%;max-width:480px;margin:12px auto;font-size:15px}
+.lbwrap select,.lbwrap input{font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;background:white;min-width:0;width:100%;user-select:text}
+.lbcontrols{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.lbrow{display:flex;justify-content:space-between;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line)}
+.lbrow small{display:block;color:#777;margin-top:4px}.lbmuted{color:#777;font-size:13px;line-height:1.5}
 </style></head><body>
 <div id="app">
 
@@ -98,6 +105,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-appearance:none;appeara
     <text x="22" y="56">4</text><text x="50" y="56">5</text><text x="78" y="56">6</text><text x="22" y="84">7</text><text x="50" y="84">8</text></g></svg>
    <span>Slide</span></button>
  </div>
+<button class="link" id="lbOpen" style="margin-top:30px">Leaderboard</button>
 </section>
 
 <section id="diff" class="view">
@@ -127,10 +135,30 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-appearance:none;appeara
  <div id="slBoard"></div>
 </section>
 
+
+<section id="leaderboard" class="view">
+<div class="top"><button class="link" id="lbBack">‹ Menu</button><div class="ttl">Leaderboard</div><button class="link r" id="lbRefresh">Refresh</button></div>
+<div class="lbwrap">
+<label for="lbName">Your nickname</label>
+<div style="display:flex;gap:8px;margin-top:8px"><input id="lbName" maxlength="20" placeholder="Choose a nickname" autocomplete="nickname"><button class="btn" id="lbSave" style="padding:0 16px">Save</button></div>
+<p class="lbmuted">Scores are shared with other players of this game. Use a nickname, not personal information.</p>
+<div class="lbcontrols"><select id="lbGame" aria-label="Game"><option value="bubble">Bubbles</option><option value="sudoku">Sudoku</option><option value="slide">Slide</option></select><select id="lbLevel" aria-label="Difficulty"></select></div>
+<p id="lbStatus" class="lbmuted" role="status">Connecting…</p>
+<div id="lbRows"></div>
+<p class="lbmuted">Personal bests · Bubbles: highest score. Puzzles: fastest time per difficulty. Sudoku shows errors and tips. Random puzzles vary in difficulty. Friendly rankings, not cheat-proof. Your player identity belongs to this browser; clearing its data or changing browsers creates a new identity.</p>
+</div></section>
+
 <div id="modal"><div id="mbox"><h2 id="mTitle"></h2><p id="mText"></p>
  <button class="btn on" id="mAgain">Play again</button><button class="btn" id="mMenu">Menu</button></div></div>
 </div>
 
+<script>
+window.LBsubmit=function(category,entry){
+ try{const p=JSON.parse(localStorage.getItem('friends_pending')||'{}');
+ if(!p[category]||entry.value<p[category].value){p[category]=entry;localStorage.setItem('friends_pending',JSON.stringify(p));}
+ if(window.LBflush)window.LBflush();}catch(e){}
+};
+</script>
 <script>
 (function(){
 const BASE=['#2a7bff','#58d62f','#ffdc00','#ff3b30','#c63ee0','#12d6c9'];
@@ -180,7 +208,7 @@ function pick(avoid){const s=new Set();grid.forEach(r=>r.forEach(v=>{if(v>=0)s.a
  return a[Math.floor(Math.random()*a.length)];}
 function upd(){document.getElementById('bs').textContent=score;
  if(score>best){best=score;localStorage.setItem('bubbleBest',best);document.getElementById('bb').textContent=best;}
- localStorage.setItem('bubbleLast',score);}
+ localStorage.setItem('bubbleLast',score);if(score>0)LBsubmit('bubble_all',{value:-score,errors:0,hints:0,moves:0});}
 function addRow(){shift++;grid.unshift(fixRow(newRow(),0));
  grid.forEach((row,r)=>{if(r>0){while(row.length<ncols(r))row.push(-1);row.length=ncols(r);}});checkLose();}
 function checkLose(){for(let r=LOSE_ROW;r<grid.length;r++)if(grid[r].some(v=>v>=0))over=true;}
@@ -311,7 +339,7 @@ $('sdNew').onclick=()=>openDiff('sudoku');$('slNew').onclick=()=>openDiff('slide
 
 const Sudoku=(()=>{
  const CL={easy:40,medium:34,hard:29,extreme:24},NAME={easy:'Easy',medium:'Medium',hard:'Hard',extreme:'Extreme'};
- let sol=[],giv=[],val=[],notes=[],sel=-1,notesOn=false,errors=0,hist=[],elapsed=0,last=0,diff='easy',done=true;
+ let sol=[],giv=[],val=[],notes=[],sel=-1,notesOn=false,errors=0,tips=0,hist=[],elapsed=0,last=0,diff='easy',done=true;
  const board=$('sdBoard'),cells=[],base=[];
  for(let i=0;i<81;i++){const d=document.createElement('div'),r=ROW(i),c=COL(i);let b='cell';
   b+=c<8?(c%3===2?' c3':''):' cl';b+=r<8?(r%3===2?' r3':''):' rl';
@@ -334,7 +362,7 @@ const Sudoku=(()=>{
   $('sdNotes').textContent='Notes: '+(notesOn?'ON':'OFF');$('sdNotes').classList.toggle('on',notesOn);pad.classList.toggle('nm',notesOn);
   pad.querySelectorAll('button').forEach(b=>{const d=+b.dataset.d;let n=0;for(let i=0;i<81;i++)if(val[i]===d&&sol[i]===d)n++;b.disabled=n>=9;});}
  function checkWin(){if(done)return;for(let i=0;i<81;i++)if(val[i]!==sol[i])return;
-  done=true;const t=elapsed,e=errors,rank=record('best_sudoku',diff,{t,e},5);
+  done=true;const t=elapsed,e=errors,rank=record('best_sudoku',diff,{t,e},5);LBsubmit('sudoku_'+diff,{value:Math.max(1,Math.round(t)),errors:e,hints:tips,moves:0});
   setTimeout(()=>modal('Solved',fmt(t)+' · '+e+(e===1?' error':' errors')+(rank===0?'<br><b>New fastest time!</b>':''),()=>openDiff('sudoku')),350);}
  function input(d){if(done||sel<0||giv[sel])return;if(val[sel]&&val[sel]===sol[sel])return;
   if(notesOn){if(val[sel])return;snap();notes[sel]^=(1<<d);}
@@ -344,10 +372,10 @@ const Sudoku=(()=>{
   snap();val[sel]=0;notes[sel]=0;render();}
  function undo(){if(done||!hist.length)return;const h=hist.pop();val=h.v;notes=h.n;render();}
  function tip(){if(done)return;let i=sel;if(i<0||giv[i]||val[i]===sol[i]){const c=[];for(let k=0;k<81;k++)if(val[k]!==sol[k])c.push(k);if(!c.length)return;i=c[Math.floor(Math.random()*c.length)];sel=i;}
-  snap();val[i]=sol[i];notes[i]=0;clearNotes(i,sol[i]);render();checkWin();}
+  snap();tips++;val[i]=sol[i];notes[i]=0;clearNotes(i,sol[i]);render();checkWin();}
  function start(d){diff=d;show('sudoku');resize();$('sdTitle').textContent=NAME[d];board.style.opacity=.35;done=true;
   setTimeout(()=>{let g=makePuzzle(CL[d],d==='extreme'?3000:1800);for(let k=0;k<5&&g.p.join('')===localStorage.getItem('last_sudoku');k++)g=makePuzzle(CL[d],d==='extreme'?3000:1800);localStorage.setItem('last_sudoku',g.p.join(''));sol=g.sol;val=g.p.slice();giv=g.p.map(x=>x>0);notes=Array(81).fill(0);
-   sel=-1;notesOn=false;errors=0;hist=[];elapsed=0;last=performance.now();done=false;board.style.opacity=1;render();tick();},40);}
+   sel=-1;notesOn=false;errors=0;tips=0;hist=[];elapsed=0;last=performance.now();done=false;board.style.opacity=1;render();tick();},40);}
  function tick(){const now=performance.now();if(!done&&current==='sudoku'&&!document.hidden)elapsed+=now-last;last=now;$('sdTime').textContent=fmt(elapsed);}
  $('sdUndo').onclick=undo;$('sdErase').onclick=erase;$('sdTip').onclick=tip;$('sdNotes').onclick=()=>{notesOn=!notesOn;render();};
  document.addEventListener('keydown',e=>{if(current!=='sudoku')return;
@@ -373,7 +401,7 @@ const Slide=(()=>{
   if(r!==br&&c!==bc)return;const step=r===br?(i>b?1:-1):(i>b?n:-n);let pos=b;
   while(pos!==i){tiles[pos]=tiles[pos+step];pos+=step;}tiles[i]=0;moves++;
   if(!started){started=true;last=performance.now();}layout();
-  if(solved(tiles)){done=true;const t=elapsed,m=moves,rank=record('best_slide',diff,{t,m},5);
+  if(solved(tiles)){done=true;const t=elapsed,m=moves,rank=record('best_slide',diff,{t,m},5);LBsubmit('slide_'+diff,{value:Math.max(1,Math.round(t)),errors:0,hints:0,moves:m});
    setTimeout(()=>modal('Solved',fmt(t)+' · '+m+' moves'+(rank===0?'<br><b>New fastest time!</b>':''),()=>openDiff('slide')),400);}}
  function start(d){diff=d;n=N[d];show('slide');$('slTitle').textContent=NAME[d];
   do{tiles=shuffle([...Array(n*n).keys()]);}while(!solvable(tiles)||solved(tiles)||tiles.join(',')===localStorage.getItem('last_slide'));localStorage.setItem('last_slide',tiles.join(','));
@@ -386,4 +414,43 @@ const Slide=(()=>{
 
 setInterval(()=>{Sudoku.tick();Slide.tick();},250);
 window.addEventListener('resize',()=>{Sudoku.resize();Slide.resize();});
-</script></body></html>
+</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
+<script>
+(()=>{
+const el=id=>document.getElementById(id),status=msg=>el('lbStatus').textContent=msg;
+let db,user,query,busy=false,timer;
+const nickname=()=>localStorage.getItem('friends_nickname')||'';
+el('lbName').value=nickname();
+const category=()=>el('lbGame').value+'_'+el('lbLevel').value;
+function levels(){const g=el('lbGame').value;el('lbLevel').replaceChildren();
+(g==='bubble'?['all']:g==='sudoku'?['easy','medium','hard','extreme']:['easy','medium','hard']).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=k==='all'?'All scores':k[0].toUpperCase()+k.slice(1);el('lbLevel').append(o);});read();}
+function read(){if(query){query.off();query=null;}el('lbRows').replaceChildren();
+if(!user||!db){status('Connecting… Internet is required for shared scores.');return;}
+status('Loading scores…');const cat=category();query=db.ref('leaderboards/'+cat).orderByChild('value').limitToFirst(100);
+query.on('value',snap=>{el('lbRows').replaceChildren();let rank=0;
+snap.forEach(s=>{const a=s.val(),row=document.createElement('div'),left=document.createElement('div'),right=document.createElement('div'),small=document.createElement('small');row.className='lbrow';
+left.textContent=(++rank)+'. '+a.name+(s.key===user.uid?' (you)':'');right.textContent=cat.startsWith('bubble')?(-a.value)+' pts':fmt(a.value);
+if(cat.startsWith('sudoku'))small.textContent=a.errors+' errors · '+a.hints+' tips';else if(cat.startsWith('slide'))small.textContent=a.moves+' moves';
+left.append(small);row.append(left,right);el('lbRows').append(row);});status(rank?'Top '+rank+' · '+(nickname()?'Best results upload automatically.':'Save a nickname to submit your results.'):'No scores yet. Save a nickname and play!');},e=>status('Cannot load scores: '+e.message));}
+el('lbOpen').onclick=()=>{show('leaderboard');read();};el('lbBack').onclick=()=>show('home');el('lbRefresh').onclick=()=>{read();window.LBflush();};el('lbGame').onchange=levels;el('lbLevel').onchange=read;
+el('lbSave').onclick=()=>{const name=el('lbName').value.trim();if(!name||name.length>20){status('Enter a nickname of 1–20 characters.');return;}localStorage.setItem('friends_nickname',name);status('Nickname saved. New personal bests will use this name.');window.LBflush();};
+async function flush(){if(busy||!user||!db||!nickname())return;busy=true;
+try{const pending=JSON.parse(localStorage.getItem('friends_pending')||'{}');for(const [cat,entry]of Object.entries(pending)){
+const item={...entry,name:nickname(),updated:firebase.database.ServerValue.TIMESTAMP};
+await db.ref('leaderboards/'+cat+'/'+user.uid).transaction(old=>(!old||entry.value<old.value)?item:undefined);
+const now=JSON.parse(localStorage.getItem('friends_pending')||'{}');if(now[cat]&&now[cat].value===entry.value){delete now[cat];localStorage.setItem('friends_pending',JSON.stringify(now));}
+}}catch(e){status('Score saved on this device; upload needs retry: '+e.message);}finally{busy=false;}}
+window.LBflush=()=>{clearTimeout(timer);timer=setTimeout(flush,900);};
+levels();
+try{if(!window.firebase)throw Error('Connection library could not load. Check your internet connection and reload.');
+firebase.initializeApp({"apiKey": "AIzaSyAMAh7Q6CP_aqrHl-nh1ouzC3NgPvy2IBc", "authDomain": "friendgames.firebaseapp.com", "projectId": "friendgames", "databaseURL": "https://friendgames-default-rtdb.firebaseio.com", "storageBucket": "friendgames.firebasestorage.app", "messagingSenderId": "828182394205", "appId": "1:828182394205:web:df12ebfe299ec7261764b4"});db=firebase.database();
+firebase.auth().onAuthStateChanged(u=>{user=u;if(u){read();window.LBflush();}});
+firebase.auth().signInAnonymously().catch(e=>status('Sign-in failed: '+e.message));
+window.addEventListener('online',()=>{window.LBflush();read();});setInterval(flush,15000);
+}catch(e){status(e.message);}
+})();
+</script>
+</body></html>
